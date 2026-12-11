@@ -18,6 +18,42 @@ Arguments:
 - `qos` — MQTT QoS level, defaults to `1`.
 - `retain` — whether to publish as a retained MQTT message, defaults to `false`.
 
+### `ask_question`
+
+Ask a human via NotifyMQTT and wait for replies. Arguments: `question` (nonempty
+string), `timeout_seconds` (default 300, max 3600), `quiet_seconds` (default 30,
+max 300), and `max_collection_seconds` (default 120, max 600, at least quiet_seconds).
+The first valid response starts a rolling quiet period; each distinct response
+resets it, bounded by max_collection_seconds after the first reply. The result
+contains question_id, status (answered/timeout/cancelled), responses, and
+response_count. Each response contains response_id, message and optional device_id.
+
+Configure the MCP host's tool timeout longer than the initial timeout plus
+collection cap and MQTT setup/cleanup. Concurrent questions use isolated clients.
+The HTTP notification endpoint is unchanged.
+
+#### MQTT protocol v1
+
+For base MQTT_TOPIC `notify/test`:
+
+- Publish normal notifications to `notify/test` as before.
+- Subscribe to `notify/test/responses/{uuid}` and await SUBACK before publishing
+  to `notify/test/questions/{uuid}`.
+- Question JSON: `{"version":1,"type":"question","message":"Question?","first_response_deadline":1770000000,"expires_at":1770000120}`.
+  Both timestamps are Unix seconds; expires_at is the maximum possible deadline.
+- Reply JSON: `{"version":1,"response_id":"<uuid>","message":"Yes","device_id":"optional"}`.
+- On completion publish `{"version":1,"type":"closed","status":"answered"}` on
+  the original question topic, then unsubscribe. Closure is best effort;
+  the phone also enforces expires_at.
+- All protocol messages are QoS 1, non-retained. Duplicate response IDs are ignored.
+  A disconnected requester resubscribes on reconnect, but responses during its
+  disconnection may be lost; use a reliable broker connection.
+- On the Android app configure `notify/test/questions/+ | question` (before any
+  overlapping generic subscription) plus your existing notification rule.
+- Restrict broker ACLs: MCP can publish questions and subscribe to responses;
+  authorized phones can subscribe to questions and publish responses. Use TLS.
+  A broker PUBACK is not proof of human receipt.
+
 ### `get_mqtt_config`
 
 Returns the configured MQTT target without exposing the password.
