@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
+import threading
 from typing import Any
 
 from fastmcp import FastMCP
 
 from .config import load_http_settings, load_settings
 from .publisher import publish_to_mqtt
+from .questions import ask_over_mqtt
 
 mcp = FastMCP("NotifyMCP")
 
@@ -21,6 +24,29 @@ def publish_message(message: str, qos: int = 1, retain: bool = False) -> dict[st
     """
     settings = load_settings()
     return publish_to_mqtt(settings, message, qos=qos, retain=retain)
+
+
+@mcp.tool
+async def ask_question(
+    question: str,
+    timeout_seconds: float = 300,
+    quiet_seconds: float = 30,
+    max_collection_seconds: float = 120,
+) -> dict[str, Any]:
+    """Ask humans on NotifyMQTT and return all replies after a quiet period.
+
+    The initial timeout is separate from the rolling quiet period. Configure the
+    MCP client timeout to allow both the initial wait and response collection.
+    """
+    stop = threading.Event()
+    try:
+        return await asyncio.to_thread(
+            ask_over_mqtt, load_settings(), question,
+            timeout_seconds=timeout_seconds, quiet_seconds=quiet_seconds,
+            max_collection_seconds=max_collection_seconds, cancelled=stop,
+        )
+    finally:
+        stop.set()
 
 
 @mcp.tool
